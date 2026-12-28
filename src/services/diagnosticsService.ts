@@ -86,7 +86,6 @@ export async function saveDiagnosticResult(
     isDemo: false,
   };
 
-  // Always keep a local backup copy for immediate UX resilience
   const existing = readLocalRecords();
   const idx = existing.findIndex((item) => item.sessionId === sessionId);
   if (idx >= 0) {
@@ -126,7 +125,7 @@ export async function saveDiagnosticContact(
     ...record,
     company: contact.company.trim(),
     email: contact.email.trim(),
-    fleetUnits: contact.fleetUnits,
+    teamSize: contact.teamSize,
     contactSubmitted: true,
   };
 
@@ -148,7 +147,7 @@ export async function saveDiagnosticContact(
         sessionId: updated.sessionId,
         empresa: updated.company,
         email: updated.email,
-        unidades: updated.fleetUnits ?? "",
+        personas: updated.teamSize ?? "",
         puntaje: updated.score,
         nivel: updated.level,
         nombreNivel: updated.levelName,
@@ -169,21 +168,19 @@ function normalizeRemoteRecord(raw: Record<string, unknown>, idx: number): Diagn
     : Array.isArray(raw.answers)
       ? raw.answers
       : [];
-  const answers = rawAnswers
-    .slice(0, 10)
-    .map((val) => {
-      const n = Number(val);
-      return (n >= 0 && n <= 3 ? Math.round(n) : 0) as AnswerValue;
-    });
+  const answers = rawAnswers.slice(0, 10).map((val) => {
+    const n = Number(val);
+    return (n >= 0 && n <= 3 ? Math.round(n) : 0) as AnswerValue;
+  });
   const scoreRaw = Number(raw.puntaje ?? raw.score);
   const score = Number.isFinite(scoreRaw) ? scoreRaw : calculateScore(answers);
   const levelDef = getMaturityLevel(score);
-  const unitsVal = raw.unidades ?? raw.fleetUnits;
-  const parsedUnits =
-    unitsVal === "" || unitsVal === null || unitsVal === undefined
+  const sizeVal = raw.personas ?? raw.unidades ?? raw.teamSize;
+  const parsedSize =
+    sizeVal === "" || sizeVal === null || sizeVal === undefined
       ? null
-      : Number.isFinite(Number(unitsVal))
-        ? Number(unitsVal)
+      : Number.isFinite(Number(sizeVal))
+        ? Number(sizeVal)
         : null;
 
   return {
@@ -195,7 +192,7 @@ function normalizeRemoteRecord(raw: Record<string, unknown>, idx: number): Diagn
     levelName: String(raw.nombreNivel ?? raw.levelName ?? levelDef.name),
     company: raw.empresa ? String(raw.empresa) : raw.company ? String(raw.company) : undefined,
     email: raw.email ? String(raw.email) : undefined,
-    fleetUnits: parsedUnits,
+    teamSize: parsedSize,
     contactSubmitted: Boolean(raw.email),
     isDemo: false,
   };
