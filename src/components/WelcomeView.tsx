@@ -27,8 +27,7 @@ export function WelcomeView({ onStart, onOpenPresenter }: WelcomeViewProps) {
                 Autodiagnóstico de automatización e IA
               </h1>
               <p className="mt-5 text-base sm:text-lg text-[#4D4D4D] leading-relaxed max-w-xl">
-                En 10 preguntas rápidas vas a saber qué procesos podés automatizar hoy
-                (con o sin IA) y qué pasos seguir con tu equipo.
+                En 10 preguntas rápidas vas a saber qué procesos podés automatizar hoy en tu empresa (con o sin IA) y por mail recibirás recomendaciones de mejora para trabajar con tu equipo.
               </p>
 
               <div className="mt-8">
