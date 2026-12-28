@@ -7,7 +7,9 @@ export interface AnswerOption {
 
 export interface QuestionItem {
   id: number;
+  shortLabel: string;
   text: string;
+  options: readonly AnswerOption[];
 }
 
 export type MaturityLevelNumber = 1 | 2 | 3 | 4;
@@ -19,6 +21,7 @@ export interface MaturityLevelDefinition {
   minScore: number;
   maxScore: number;
   nextSteps: readonly [string, string, string];
+  whyItMatters: string;
   barColor: string;
 }
 
@@ -31,7 +34,7 @@ export interface DiagnosticRecord {
   levelName: string;
   company?: string;
   email?: string;
-  fleetUnits?: number | null;
+  teamSize?: number | null;
   contactSubmitted?: boolean;
   isDemo?: boolean;
 }
@@ -39,7 +42,7 @@ export interface DiagnosticRecord {
 export interface ContactSubmission {
   company: string;
   email: string;
-  fleetUnits: number | null;
+  teamSize: number | null;
 }
 
 export interface LevelDistributionItem {
@@ -75,6 +78,6 @@ export interface ContactValidationResult {
   errors: {
     company?: string;
     email?: string;
-    fleetUnits?: string;
+    teamSize?: string;
   };
 }
