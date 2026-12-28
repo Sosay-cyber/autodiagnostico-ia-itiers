@@ -1,414 +1,258 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  BarChart,
-  Bar,
-  Cell,
-  LabelList,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-} from "recharts";
 import {
   Download,
   ExternalLink,
   LogOut,
   QrCode,
   RefreshCw,
-  Trash2,
-  Database,
 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  LabelList,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 import { GOOGLE_SHEET_URL } from "../config";
-import { MAX_SCORE } from "../data/assessment";
 import {
   addDemoRecordsLocal,
   clearDemoRecordsLocal,
   fetchAllRecords,
   isRemoteMode,
 } from "../services/diagnosticsService";
-import type { DiagnosticRecord, LevelDistributionItem } from "../types";
-import { downloadCsvFile } from "../utils/csv";
-import { computeQuestionAverages, computeRoomSummary } from "../utils/scoring";
+import type { DiagnosticRecord } from "../types";
+import {
+  buildQuestionAverages,
+  buildRoomSummary,
+  exportRecordsToCsv,
+} from "../utils/scoring";
 import { ItiersLogo } from "./ItiersLogo";
 import { QrModal } from "./QrModal";
-
-type PresenterTab = "levels" | "questions";
 
 interface PresenterViewProps {
   onExit: () => void;
 }
 
-interface ChartDatum extends LevelDistributionItem {
-  displayValue: string;
-}
-
-interface CustomTooltipProps {
-  active?: boolean;
-  payload?: Array<{ payload: ChartDatum }>;
-}
-
-function PresenterChartTooltip({ active, payload }: CustomTooltipProps) {
-  if (!active || !payload || payload.length === 0) return null;
-  const item = payload[0].payload;
-  return (
-    <div className="rounded-xl bg-white border border-[#4D4D4D]/15 px-4 py-3 shadow-lg text-sm">
-      <p className="font-bold text-[#2B2B2B]">{item.label}</p>
-      <p className="text-[#4D4D4D] mt-1 tabular-nums">
-        {item.count} {item.count === 1 ? "empresa" : "empresas"} ·{" "}
-        {item.percentage}%
-      </p>
-      <p className="text-xs text-[#4D4D4D]/65 mt-0.5 tabular-nums">
-        Rango: {item.range}
-      </p>
-    </div>
-  );
-}
-
 export function PresenterView({ onExit }: PresenterViewProps) {
-  const remoteMode = isRemoteMode();
   const [records, setRecords] = useState<DiagnosticRecord[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [isRefreshing, setIsRefreshing] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [noticeMessage, setNoticeMessage] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
   const [autoRefresh, setAutoRefresh] = useState(false);
+  const [chartTab, setChartTab] = useState<"levels" | "questions">("levels");
   const [isQrOpen, setIsQrOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState<PresenterTab>("levels");
+  const [error, setError] = useState<string | null>(null);
 
-  const shareUrl = useMemo(() => {
-    if (typeof window === "undefined") return "";
-    const clean = new URL(window.location.href);
-    clean.searchParams.delete("autostart");
-    return clean.toString();
-  }, []);
+  const remote = isRemoteMode();
 
-  const loadData = useCallback(async (silent = false) => {
-    if (silent) {
-      setIsRefreshing(true);
-    } else {
-      setIsLoading(true);
-    }
-    setErrorMessage(null);
+  const loadData = useCallback(async () => {
+    setIsLoading(true);
+    setError(null);
     try {
       const data = await fetchAllRecords();
       setRecords(data);
-    } catch {
-      setErrorMessage(
-        "No se pudieron cargar los resultados de la sala. Verificá la conexión.",
-      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Error al cargar datos.");
     } finally {
       setIsLoading(false);
-      setIsRefreshing(false);
     }
   }, []);
 
   useEffect(() => {
-    void loadData(false);
+    void loadData();
   }, [loadData]);
 
   useEffect(() => {
     if (!autoRefresh) return;
-    const interval = window.setInterval(() => {
-      void loadData(true);
-    }, 10_000);
-    return () => window.clearInterval(interval);
+    const id = setInterval(() => {
+      void loadData();
+    }, 10000);
+    return () => clearInterval(id);
   }, [autoRefresh, loadData]);
 
-  const summary = useMemo(() => computeRoomSummary(records), [records]);
-  const questionAverages = useMemo(
-    () => computeQuestionAverages(records),
-    [records],
-  );
-  const lowestQuestions = useMemo(
-    () =>
-      questionAverages
-        .filter((q) => q.isLowest)
-        .sort((a, b) => a.average - b.average || a.id - b.id),
+  const summary = useMemo(() => buildRoomSummary(records), [records]);
+  const questionAverages = useMemo(() => buildQuestionAverages(records), [records]);
+  const lowestTwo = useMemo(
+    () => questionAverages.filter((q) => q.isLowest).slice(0, 2),
     [questionAverages],
   );
 
-  const chartData: ChartDatum[] = useMemo(
-    () =>
-      summary.distribution.map((item) => ({
-        ...item,
-        displayValue: `${item.count} (${item.percentage}%)`,
-      })),
-    [summary.distribution],
-  );
-
-  const maxCount = useMemo(() => {
-    const highest = Math.max(...summary.distribution.map((d) => d.count), 0);
-    return Math.max(highest + Math.ceil(highest * 0.25), 4);
-  }, [summary.distribution]);
-
-  const showTransientNotice = (text: string) => {
-    setNoticeMessage(text);
-    window.setTimeout(() => {
-      setNoticeMessage((current) => (current === text ? null : current));
-    }, 3500);
-  };
-
-  const handleLoadDemo = () => {
-    const updated = addDemoRecordsLocal();
-    setRecords(updated);
-    showTransientNotice("Se cargaron 15 respuestas de demostración.");
-  };
-
-  const handleClearDemo = () => {
-    const updated = clearDemoRecordsLocal();
-    setRecords(updated);
-    showTransientNotice("Se eliminaron los datos de demostración.");
-  };
-
-  const handleExportCsv = () => {
-    if (records.length === 0) {
-      showTransientNotice("Todavía no hay respuestas para exportar.");
-      return;
-    }
-    downloadCsvFile(records);
-  };
-
-  const handleOpenSheet = () => {
-    if (!GOOGLE_SHEET_URL.trim()) {
-      showTransientNotice(
-        "Configurá GOOGLE_SHEET_URL en src/config.ts para abrir la planilla en vivo.",
-      );
-      return;
-    }
-    const link = document.createElement("a");
-    link.href = GOOGLE_SHEET_URL.trim();
-    link.target = "_blank";
-    link.rel = "noopener noreferrer";
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
+  const maxCount = Math.max(1, ...summary.distribution.map((d) => d.count)) + 1;
 
   return (
-    <div className="min-h-[100svh] flex flex-col bg-white text-[#4D4D4D]">
-      <header className="w-full border-b border-[#4D4D4D]/12 bg-white">
-        <div className="max-w-[1440px] mx-auto px-5 lg:px-8 py-3 flex flex-wrap xl:flex-nowrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3 shrink-0">
-            <ItiersLogo size="sm" />
-          </div>
+    <div className="min-h-svh flex flex-col bg-white">
+      <header className="w-full border-b border-gray-200">
+        <div className="max-w-6xl mx-auto px-5 sm:px-8 py-3 flex flex-wrap items-center justify-between gap-3">
+          <ItiersLogo className="h-8 w-auto" />
 
-          <div className="flex flex-wrap xl:flex-nowrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => setIsQrOpen(true)}
-              className="min-h-[38px] px-3 rounded-lg bg-[#FF4F00] hover:bg-[#E04600] text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-itiers-orange hover:bg-itiers-orange-hover text-white text-xs font-semibold transition-colors cursor-pointer"
             >
-              <QrCode className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Mostrar QR de ingreso</span>
+              <QrCode className="w-3.5 h-3.5" />
+              Mostrar QR de ingreso
             </button>
 
             <button
               type="button"
-              role="switch"
-              aria-checked={autoRefresh}
               onClick={() => setAutoRefresh((prev) => !prev)}
-              className={`min-h-[38px] px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-medium transition-colors cursor-pointer ${
                 autoRefresh
-                  ? "border-[#FF4F00] bg-[#FF4F00]/8 text-[#2B2B2B]"
-                  : "border-[#4D4D4D]/20 bg-white text-[#4D4D4D] hover:bg-[#F8F9FA]"
+                  ? "border-itiers-orange bg-[#FFF4EE] text-itiers-orange"
+                  : "border-gray-200 bg-white text-gray-600 hover:bg-gray-50"
               }`}
             >
               <span
-                className={`w-6 h-3.5 rounded-full p-0.5 transition-colors flex items-center ${
-                  autoRefresh ? "bg-[#FF4F00]" : "bg-[#4D4D4D]/25"
+                className={`w-2 h-2 rounded-full ${
+                  autoRefresh ? "bg-itiers-orange animate-pulse" : "bg-gray-300"
                 }`}
-                aria-hidden="true"
-              >
-                <span
-                  className={`w-2.5 h-2.5 rounded-full bg-white transition-transform ${
-                    autoRefresh ? "translate-x-2.5" : "translate-x-0"
-                  }`}
-                />
-              </span>
-              <span>Auto-actualizar (10s)</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => void loadData(true)}
-              disabled={isRefreshing}
-              className="min-h-[38px] px-2.5 rounded-lg border border-[#4D4D4D]/20 bg-white hover:bg-[#F8F9FA] text-xs font-medium text-[#4D4D4D] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60"
-            >
-              <RefreshCw
-                className={`w-3.5 h-3.5 ${isRefreshing ? "animate-spin" : ""}`}
-                aria-hidden="true"
               />
-              <span>Actualizar</span>
+              Auto-actualizar (10s)
             </button>
 
             <button
               type="button"
-              onClick={handleOpenSheet}
-              className="min-h-[38px] px-2.5 rounded-lg border border-[#4D4D4D]/20 bg-white hover:bg-[#F8F9FA] text-xs font-medium text-[#4D4D4D] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              onClick={() => void loadData()}
+              disabled={isLoading}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-gray-200 hover:bg-gray-50 text-xs font-medium text-gray-700 cursor-pointer"
             >
-              <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Abrir Google Sheet</span>
+              <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? "animate-spin" : ""}`} />
+              Actualizar
             </button>
 
-            <button
-              type="button"
-              onClick={handleExportCsv}
-              className="min-h-[38px] px-2.5 rounded-lg border border-[#4D4D4D]/20 bg-white hover:bg-[#F8F9FA] text-xs font-medium text-[#4D4D4D] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Download className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Exportar CSV</span>
-            </button>
-
-            {!remoteMode && (
-              <>
-                <button
-                  type="button"
-                  onClick={handleLoadDemo}
-                  className="min-h-[38px] px-2.5 rounded-lg border border-[#4D4D4D]/20 bg-[#F8F9FA] hover:bg-[#EFEFEF] text-xs font-medium text-[#2B2B2B] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  <Database className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Cargar datos demo</span>
-                </button>
-
-                {summary.demoCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={handleClearDemo}
-                    className="min-h-[38px] px-2.5 rounded-lg border border-[#4D4D4D]/20 bg-white hover:bg-[#F8F9FA] text-xs font-medium text-[#4D4D4D] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Limpiar demo</span>
-                  </button>
-                )}
-              </>
+            {GOOGLE_SHEET_URL && (
+              <a
+                href={GOOGLE_SHEET_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-gray-200 hover:bg-gray-50 text-xs font-medium text-gray-700"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                Abrir Google Sheet
+              </a>
             )}
 
             <button
               type="button"
-              onClick={onExit}
-              className="min-h-[38px] px-2.5 rounded-lg border border-[#4D4D4D]/20 bg-white hover:bg-[#F8F9FA] text-xs font-medium text-[#4D4D4D] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              onClick={() => exportRecordsToCsv(records)}
+              disabled={records.length === 0}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-gray-200 hover:bg-gray-50 disabled:opacity-50 text-xs font-medium text-gray-700 cursor-pointer"
             >
-              <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Salir</span>
+              <Download className="w-3.5 h-3.5" />
+              Exportar CSV
+            </button>
+
+            <button
+              type="button"
+              onClick={onExit}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-gray-200 hover:bg-gray-50 text-xs font-medium text-gray-700 cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              Salir
             </button>
           </div>
         </div>
       </header>
 
-      <main className="flex-1 w-full max-w-[1440px] mx-auto px-5 lg:px-8 py-6 lg:py-7 flex flex-col gap-6 relative">
-        {noticeMessage && (
-          <div
-            role="status"
-            className="fixed bottom-5 right-5 z-40 rounded-xl bg-[#2B2B2B] text-white px-4 py-2.5 text-sm font-medium shadow-lg animate-fade-in"
-          >
-            {noticeMessage}
-          </div>
-        )}
-
-        {errorMessage && (
-          <div
-            role="alert"
-            className="rounded-xl bg-[#C62828]/8 border border-[#C62828]/25 px-4 py-2.5 text-sm font-medium text-[#C62828]"
-          >
-            {errorMessage}
-          </div>
-        )}
-
-        <section
-          className="grid grid-cols-1 md:grid-cols-2 gap-6 lg:gap-10 pb-6 border-b border-[#4D4D4D]/12"
-          aria-label="Resumen de la sala"
-        >
-          <div className="flex flex-col">
-            <span className="text-sm sm:text-base font-medium text-[#4D4D4D]/75">
-              Empresas participantes
+      <main className="flex-1 max-w-6xl mx-auto w-full px-5 sm:px-8 py-8">
+        {!remote && (
+          <div className="mb-6 px-4 py-3 rounded-xl border border-amber-200 bg-amber-50/70 flex flex-wrap items-center justify-between gap-3">
+            <span className="text-xs text-amber-900">
+              Modo Local activo (sin APPS_SCRIPT_URL). Podés cargar datos de ejemplo para probar la vista en proyector.
             </span>
-            <span
-              data-testid="presenter-total"
-              className="mt-1 text-[clamp(3rem,5.5vw,4.5rem)] leading-none font-extrabold tracking-[-0.03em] text-[#2B2B2B] tabular-nums"
-            >
-              {isLoading ? "—" : summary.totalParticipants}
-            </span>
-            <span className="mt-2 text-xs sm:text-sm text-[#4D4D4D]/65">
-              {remoteMode ? "Conectado a Google Sheet" : "Modo local (sin planilla configurada)"}
-              {summary.demoCount > 0 ? ` · Incluye ${summary.demoCount} demo` : ""}
-            </span>
-          </div>
-
-          <div className="flex flex-col md:border-l md:border-[#4D4D4D]/12 md:pl-10">
-            <span className="text-sm sm:text-base font-medium text-[#4D4D4D]/75">
-              Puntaje promedio de la sala
-            </span>
-            <div className="mt-1 flex items-baseline gap-2.5">
-              <span
-                data-testid="presenter-average"
-                className="text-[clamp(3rem,5.5vw,4.5rem)] leading-none font-extrabold tracking-[-0.03em] text-[#FF4F00] tabular-nums"
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setRecords(addDemoRecordsLocal())}
+                className="px-3 py-1.5 rounded-lg bg-white border border-amber-300 text-xs font-semibold text-amber-900 hover:bg-amber-100/50 cursor-pointer"
               >
-                {isLoading ? "—" : summary.averageScore.toFixed(1)}
-              </span>
-              <span className="text-2xl sm:text-3xl font-semibold text-[#4D4D4D]/55 tabular-nums">
-                / {MAX_SCORE}
-              </span>
+                Cargar 7 de ejemplo
+              </button>
+              {summary.demoCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setRecords(clearDemoRecordsLocal())}
+                  className="px-3 py-1.5 rounded-lg bg-white border border-gray-200 text-xs font-medium text-gray-600 hover:bg-gray-50 cursor-pointer"
+                >
+                  Limpiar demo
+                </button>
+              )}
             </div>
-            <span className="mt-2 text-xs sm:text-sm text-[#4D4D4D]/65">
-              Promedio general sobre 10 preguntas de control de datos
-            </span>
           </div>
-        </section>
+        )}
 
-        <section
-          className="flex-1 flex flex-col"
-          aria-labelledby="chart-section-title"
-        >
+        {error && (
+          <div className="mb-6 px-4 py-3 rounded-xl border border-red-200 bg-red-50 text-xs text-red-700">
+            {error}
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pb-8 border-b border-gray-200">
+          <div>
+            <p className="text-xs font-medium text-gray-500">Empresas participantes</p>
+            <p className="mt-1 text-5xl font-extrabold text-[#2B2B2B] tabular-nums">
+              {summary.totalParticipants}
+            </p>
+            <p className="mt-1 text-xs text-gray-400">
+              {remote ? "Conectado a Google Sheet" : "Guardado local en navegador"}
+            </p>
+          </div>
+
+          <div className="md:border-l md:border-gray-200 md:pl-8">
+            <p className="text-xs font-medium text-gray-500">Puntaje promedio de la sala</p>
+            <p className="mt-1 text-5xl font-extrabold text-itiers-orange tabular-nums">
+              {summary.averageScore}
+              <span className="text-2xl font-bold text-gray-400"> / 30</span>
+            </p>
+            <p className="mt-1 text-xs text-gray-400">
+              Promedio general sobre 10 preguntas de automatización e IA
+            </p>
+          </div>
+        </div>
+
+        <div className="mt-8">
           <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-            <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-              <h1
-                id="chart-section-title"
-                className="text-xl sm:text-2xl font-bold tracking-[-0.02em] text-[#2B2B2B]"
-              >
-                {activeTab === "levels"
+            <div className="flex flex-wrap items-baseline gap-3">
+              <h2 className="text-lg font-extrabold text-[#2B2B2B]">
+                {chartTab === "levels"
                   ? "Distribución por nivel de madurez"
-                  : "Promedio por pregunta (0 a 3)"}
-              </h1>
-              {!isLoading && lowestQuestions.length > 0 && (
-                <span className="text-xs sm:text-sm text-[#4D4D4D]/75 tabular-nums">
+                  : "Promedio por pregunta (escala 0 a 3)"}
+              </h2>
+              {records.length > 0 && lowestTwo.length > 0 && (
+                <span className="text-xs text-gray-500">
                   2 más bajas:{" "}
-                  <strong className="text-[#FF4F00] font-semibold">
-                    {lowestQuestions
-                      .map((q) => `${q.shortLabel} (${q.average.toFixed(1)})`)
+                  <strong className="text-itiers-orange">
+                    {lowestTwo
+                      .map((q) => `${q.shortLabel} (${q.average})`)
                       .join(" · ")}
                   </strong>
                 </span>
               )}
             </div>
 
-            <div
-              className="inline-flex items-center gap-1 p-1 bg-[#F8F9FA] border border-[#4D4D4D]/12 rounded-xl"
-              role="tablist"
-              aria-label="Vista de resultados"
-            >
+            <div className="inline-flex rounded-xl border border-gray-200 p-1 bg-gray-50">
               <button
                 type="button"
-                role="tab"
-                aria-selected={activeTab === "levels"}
-                onClick={() => setActiveTab("levels")}
-                className={`px-3 py-1.5 text-xs sm:text-sm font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                  activeTab === "levels"
-                    ? "bg-white text-[#2B2B2B] shadow-sm"
-                    : "text-[#4D4D4D]/75 hover:text-[#2B2B2B]"
+                onClick={() => setChartTab("levels")}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                  chartTab === "levels"
+                    ? "bg-white text-[#2B2B2B] shadow-xs"
+                    : "text-gray-500 hover:text-[#2B2B2B]"
                 }`}
               >
                 Distribución por nivel
               </button>
               <button
                 type="button"
-                role="tab"
-                aria-selected={activeTab === "questions"}
-                onClick={() => setActiveTab("questions")}
-                className={`px-3 py-1.5 text-xs sm:text-sm font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                  activeTab === "questions"
-                    ? "bg-white text-[#2B2B2B] shadow-sm"
-                    : "text-[#4D4D4D]/75 hover:text-[#2B2B2B]"
+                onClick={() => setChartTab("questions")}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                  chartTab === "questions"
+                    ? "bg-white text-[#2B2B2B] shadow-xs"
+                    : "text-gray-500 hover:text-[#2B2B2B]"
                 }`}
               >
                 Promedio por pregunta
@@ -416,222 +260,121 @@ export function PresenterView({ onExit }: PresenterViewProps) {
             </div>
           </div>
 
-          {!isLoading && summary.totalParticipants === 0 ? (
-            <div className="flex-1 min-h-[340px] rounded-2xl bg-[#F8F9FA] border border-[#4D4D4D]/10 flex flex-col items-center justify-center p-10 text-center">
-              <p className="text-xl font-bold text-[#2B2B2B]">
-                Esperando respuestas de la sala
-              </p>
-              <p className="mt-2 text-base text-[#4D4D4D]/75 max-w-md">
-                Proyectá el QR para que las empresas respondan desde su celular,
-                o cargá datos de demostración para probar el gráfico.
-              </p>
-              <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => setIsQrOpen(true)}
-                  className="min-h-[48px] px-6 rounded-xl bg-[#FF4F00] hover:bg-[#E04600] text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
-                >
-                  <QrCode className="w-4 h-4" aria-hidden="true" />
-                  <span>Mostrar QR de ingreso</span>
-                </button>
-                {!remoteMode && (
-                  <button
-                    type="button"
-                    onClick={handleLoadDemo}
-                    className="min-h-[48px] px-6 rounded-xl border border-[#4D4D4D]/20 bg-white hover:bg-[#EFEFEF] text-[#2B2B2B] text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
-                  >
-                    <Database className="w-4 h-4" aria-hidden="true" />
-                    <span>Cargar datos demo</span>
-                  </button>
-                )}
-              </div>
-            </div>
-          ) : activeTab === "levels" ? (
-            <>
-              <div className="w-full h-[320px] sm:h-[360px] lg:h-[390px] rounded-2xl bg-[#F8F9FA] border border-[#4D4D4D]/10 p-4 sm:p-6">
+          <div className="rounded-2xl border border-gray-200 bg-white p-5 sm:p-6">
+            <div className="h-72 w-full">
+              {chartTab === "levels" ? (
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart
-                    data={chartData}
+                    data={summary.distribution}
                     layout="vertical"
-                    margin={{ top: 8, right: 110, left: 12, bottom: 8 }}
-                    barCategoryGap="24%"
+                    margin={{ top: 8, right: 64, left: 20, bottom: 8 }}
                   >
-                    <CartesianGrid
-                      strokeDasharray="3 3"
-                      horizontal={false}
-                      stroke="#4D4D4D"
-                      strokeOpacity={0.12}
-                    />
+                    <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#ECECEC" />
                     <XAxis
                       type="number"
-                      allowDecimals={false}
                       domain={[0, maxCount]}
-                      tick={{ fill: "#4D4D4D", fontSize: 14, fontWeight: 600 }}
-                      axisLine={{ stroke: "#4D4D4D", strokeOpacity: 0.2 }}
-                      tickLine={false}
+                      allowDecimals={false}
+                      tick={{ fontSize: 12, fill: "#666666" }}
                     />
                     <YAxis
                       type="category"
                       dataKey="label"
-                      width={220}
-                      tick={{ fill: "#2B2B2B", fontSize: 15, fontWeight: 700 }}
-                      axisLine={false}
-                      tickLine={false}
+                      width={195}
+                      tick={{ fontSize: 12, fill: "#2B2B2B", fontWeight: 600 }}
                     />
                     <Tooltip
-                      content={<PresenterChartTooltip />}
-                      cursor={{ fill: "#4D4D4D", fillOpacity: 0.05 }}
+                      formatter={(val) => [`${val} empresas`, "Cantidad"]}
                     />
-                    <Bar
-                      dataKey="count"
-                      radius={[0, 10, 10, 0]}
-                      isAnimationActive={true}
-                      animationDuration={350}
-                    >
-                      {chartData.map((entry) => (
+                    <Bar dataKey="count" radius={[0, 8, 8, 0]} barSize={30}>
+                      {summary.distribution.map((entry) => (
                         <Cell key={entry.level} fill={entry.barColor} />
                       ))}
                       <LabelList
-                        dataKey="displayValue"
+                        dataKey="count"
                         position="right"
-                        offset={14}
-                        style={{
-                          fill: "#2B2B2B",
-                          fontSize: 17,
-                          fontWeight: 700,
+                        formatter={(val: unknown) => {
+                          const n = Number(val ?? 0);
+                          const pct =
+                            summary.totalParticipants > 0
+                              ? Math.round((n / summary.totalParticipants) * 100)
+                              : 0;
+                          return n > 0 ? `${n} (${pct}%)` : "";
                         }}
+                        style={{ fill: "#2B2B2B", fontSize: 12, fontWeight: 700 }}
                       />
                     </Bar>
                   </BarChart>
                 </ResponsiveContainer>
-              </div>
-
-              <div className="mt-6 grid grid-cols-2 lg:grid-cols-4 gap-4">
-                {summary.distribution.map((item) => (
-                  <div
-                    key={item.level}
-                    className="flex items-center justify-between gap-3 py-3 px-4 rounded-xl border border-[#4D4D4D]/12 bg-white"
+              ) : (
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart
+                    data={questionAverages}
+                    margin={{ top: 16, right: 16, left: 0, bottom: 8 }}
                   >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span
-                        className="w-3 h-3 rounded-sm shrink-0"
-                        style={{ backgroundColor: item.barColor }}
-                        aria-hidden="true"
-                      />
-                      <div className="min-w-0">
-                        <p className="text-sm font-bold text-[#2B2B2B] truncate">
-                          Nivel {item.level}
-                        </p>
-                        <p className="text-xs text-[#4D4D4D]/70 truncate">
-                          {item.name}
-                        </p>
-                      </div>
-                    </div>
-                    <div className="text-right tabular-nums shrink-0">
-                      <p className="text-lg font-extrabold text-[#2B2B2B] leading-tight">
-                        {item.count}
-                      </p>
-                      <p className="text-xs font-semibold text-[#4D4D4D]/70">
-                        {item.percentage}%
-                      </p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </>
-          ) : (
-            <div
-              className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 animate-fade-in"
-              data-testid="presenter-question-averages"
-            >
-              {questionAverages.map((item) => {
-                const widthPercent = Math.max(
-                  0,
-                  Math.min(100, (item.average / 3) * 100),
-                );
-                return (
-                  <div
-                    key={item.id}
-                    data-lowest={item.isLowest ? "true" : "false"}
-                    className={`rounded-xl p-4 border transition-colors ${
-                      item.isLowest
-                        ? "bg-[#FFF4EE] border-[#FF4F00]/45"
-                        : "bg-[#F8F9FA] border-[#4D4D4D]/10"
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-4 mb-2.5">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2 text-xs font-semibold mb-0.5">
-                          <span
-                            className={`tabular-nums ${
-                              item.isLowest
-                                ? "text-[#CC3F00]"
-                                : "text-[#4D4D4D]/70"
-                            }`}
-                          >
-                            {item.shortLabel}
-                          </span>
-                          {item.isLowest && (
-                            <>
-                              <span
-                                className="text-[#CC3F00]/50"
-                                aria-hidden="true"
-                              >
-                                ·
-                              </span>
-                              <span className="text-[#CC3F00]">Más baja</span>
-                            </>
-                          )}
-                        </div>
-                        <p className="text-sm font-semibold leading-snug text-[#2B2B2B]">
-                          {item.text}
-                        </p>
-                      </div>
-
-                      <div className="text-right tabular-nums shrink-0">
-                        <span
-                          className={`text-2xl font-extrabold leading-none ${
-                            item.isLowest ? "text-[#FF4F00]" : "text-[#2B2B2B]"
-                          }`}
-                        >
-                          {item.average.toFixed(1)}
-                        </span>
-                        <span className="text-xs font-semibold text-[#4D4D4D]/55 ml-0.5">
-                          / 3
-                        </span>
-                      </div>
-                    </div>
-
-                    <div
-                      className={`w-full h-2.5 rounded-full overflow-hidden ${
-                        item.isLowest ? "bg-[#FF4F00]/15" : "bg-[#4D4D4D]/12"
-                      }`}
-                      role="progressbar"
-                      aria-valuenow={item.average}
-                      aria-valuemin={0}
-                      aria-valuemax={3}
-                      aria-label={`Promedio ${item.shortLabel}: ${item.average.toFixed(1)} de 3`}
-                    >
-                      <div
-                        className={`h-full rounded-full transition-[width] duration-300 ${
-                          item.isLowest ? "bg-[#FF4F00]" : "bg-[#4D4D4D]"
-                        }`}
-                        style={{ width: `${widthPercent}%` }}
-                      />
-                    </div>
-                  </div>
-                );
-              })}
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#ECECEC" />
+                    <XAxis
+                      dataKey="shortLabel"
+                      tick={{ fontSize: 12, fill: "#2B2B2B", fontWeight: 600 }}
+                    />
+                    <YAxis
+                      domain={[0, 3]}
+                      ticks={[0, 1, 2, 3]}
+                      tick={{ fontSize: 12, fill: "#666666" }}
+                    />
+                    <Tooltip
+                      formatter={(val) => [`${val} / 3`, "Promedio"]}
+                      labelFormatter={(label) => {
+                        const found = questionAverages.find((q) => q.shortLabel === label);
+                        return found ? `${found.shortLabel}: ${found.text}` : String(label);
+                      }}
+                    />
+                    <Bar dataKey="average" radius={[6, 6, 0, 0]} barSize={32}>
+                      {questionAverages.map((q) => (
+                        <Cell
+                          key={q.id}
+                          fill={q.isLowest ? "#FF4F00" : "#4D4D4D"}
+                        />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              )}
             </div>
-          )}
-        </section>
+          </div>
+
+          <div className="mt-5 grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+            {summary.distribution.map((item) => (
+              <div
+                key={item.level}
+                className="rounded-xl border border-gray-200 px-4 py-3.5 flex items-start justify-between gap-2"
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className="w-2 h-2 rounded-full shrink-0"
+                      style={{ backgroundColor: item.barColor }}
+                    />
+                    <span className="text-xs font-bold text-[#2B2B2B]">
+                      Nivel {item.level}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-[11px] text-gray-500 truncate">{item.name}</p>
+                </div>
+                <div className="text-right shrink-0">
+                  <p className="text-lg font-extrabold text-[#2B2B2B] leading-none tabular-nums">
+                    {item.count}
+                  </p>
+                  <p className="mt-1 text-[11px] text-gray-400 tabular-nums">
+                    {item.percentage}%
+                  </p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
       </main>
 
-      <QrModal
-        isOpen={isQrOpen}
-        onClose={() => setIsQrOpen(false)}
-        targetUrl={shareUrl}
-      />
+      <QrModal isOpen={isQrOpen} onClose={() => setIsQrOpen(false)} />
     </div>
   );
 }
