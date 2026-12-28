@@ -1,29 +1,33 @@
-interface ItiersLogoProps {
-  size?: "sm" | "md" | "lg";
-}
+import { useState } from "react";
 
-/**
- * Logo corporativo oficial de Itiers.
- */
-export function ItiersLogo({ size = "md" }: ItiersLogoProps) {
-  const heightClass =
-    size === "lg"
-      ? "h-11 sm:h-12"
-      : size === "sm"
-        ? "h-7 sm:h-8"
-        : "h-9 sm:h-10";
+const LOCAL_LOGO = "/assets/aistudio/Logo_itiers_color_92ff75b7.png";
+const FALLBACK_LOGO =
+  "https://autodiagnostico-flota-itiers.vercel.app/assets/aistudio/Logo_itiers_color_92ff75b7.png";
+
+export function ItiersLogo({ className = "h-8 w-auto" }: { className?: string }) {
+  const [src, setSrc] = useState(LOCAL_LOGO);
+  const [failed, setFailed] = useState(false);
+
+  if (failed) {
+    return (
+      <span className="text-lg font-extrabold tracking-tight text-[#2B2B2B]">
+        itiers <span className="font-medium text-itiers-orange">DATA SENSE</span>
+      </span>
+    );
+  }
 
   return (
-    <div
-      className={`relative overflow-hidden shrink-0 select-none aspect-[3.25/1] ${heightClass}`}
-      aria-label="Itiers Data Sense"
-    >
-      <img
-        src="/assets/aistudio/Logo_itiers_color_92ff75b7.png"
-        alt="Itiers Data Sense"
-        className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 h-[235%] w-auto max-w-none pointer-events-none select-none"
-        draggable={false}
-      />
-    </div>
+    <img
+      src={src}
+      alt="Itiers Data Sense"
+      className={className}
+      onError={() => {
+        if (src === LOCAL_LOGO) {
+          setSrc(FALLBACK_LOGO);
+        } else {
+          setFailed(true);
+        }
+      }}
+    />
   );
 }
