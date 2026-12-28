@@ -1,6 +1,7 @@
-import { MATURITY_LEVELS, QUESTIONS, TOTAL_QUESTIONS } from "../data/assessment";
+import { MATURITY_LEVELS, QUESTIONS } from "../data/assessment";
 import type {
   AnswerValue,
+  ContactSubmission,
   ContactValidationResult,
   DiagnosticRecord,
   LevelDistributionItem,
@@ -9,59 +10,39 @@ import type {
   RoomSummary,
 } from "../types";
 
-export function calculateScore(answers: ReadonlyArray<AnswerValue | null>): number {
-  let total = 0;
-  for (const answer of answers) {
-    if (answer !== null && answer >= 0 && answer <= 3) {
-      total += answer;
-    }
-  }
-  return total;
+export function calculateScore(answers: readonly AnswerValue[]): number {
+  return answers.reduce<number>((sum, val) => sum + Number(val || 0), 0);
 }
 
 export function getMaturityLevel(score: number): MaturityLevelDefinition {
-  const clamped = Math.max(0, Math.min(TOTAL_QUESTIONS * 3, Math.round(score)));
   const found = MATURITY_LEVELS.find(
-    (item) => clamped >= item.minScore && clamped <= item.maxScore,
+    (lvl) => score >= lvl.minScore && score <= lvl.maxScore,
   );
   return found ?? MATURITY_LEVELS[0];
 }
 
-export function computeRoomSummary(records: ReadonlyArray<DiagnosticRecord>): RoomSummary {
+export function buildRoomSummary(records: readonly DiagnosticRecord[]): RoomSummary {
   const totalParticipants = records.length;
-  const demoCount = records.filter((record) => record.isDemo).length;
+  const totalScore = records.reduce((acc, r) => acc + Number(r.score || 0), 0);
+  const averageScore =
+    totalParticipants > 0 ? Number((totalScore / totalParticipants).toFixed(1)) : 0;
 
-  const counts = new Map<number, number>([
-    [1, 0],
-    [2, 0],
-    [3, 0],
-    [4, 0],
-  ]);
-
-  let scoreSum = 0;
-  for (const record of records) {
-    scoreSum += record.score;
-    const levelDef = getMaturityLevel(record.score);
-    counts.set(levelDef.level, (counts.get(levelDef.level) ?? 0) + 1);
-  }
-
-  const distribution: LevelDistributionItem[] = MATURITY_LEVELS.map((def) => {
-    const count = counts.get(def.level) ?? 0;
+  const distribution: LevelDistributionItem[] = MATURITY_LEVELS.map((lvl) => {
+    const count = records.filter((r) => r.level === lvl.level).length;
     const percentage =
       totalParticipants > 0 ? Math.round((count / totalParticipants) * 100) : 0;
     return {
-      level: def.level,
-      name: def.name,
-      label: `Nivel ${def.level}: ${def.name}`,
-      range: `${def.minScore}–${def.maxScore} pts`,
+      level: lvl.level,
+      name: lvl.name,
+      label: `Nivel ${lvl.level}: ${lvl.name}`,
+      range: `${lvl.minScore}–${lvl.maxScore} pts`,
       count,
       percentage,
-      barColor: def.barColor,
+      barColor: lvl.barColor,
     };
   });
 
-  const averageScore =
-    totalParticipants > 0 ? Math.round((scoreSum / totalParticipants) * 10) / 10 : 0;
+  const demoCount = records.filter((r) => r.isDemo).length;
 
   return {
     totalParticipants,
@@ -71,124 +52,139 @@ export function computeRoomSummary(records: ReadonlyArray<DiagnosticRecord>): Ro
   };
 }
 
-export function computeQuestionAverages(
-  records: ReadonlyArray<DiagnosticRecord>,
+export function buildQuestionAverages(
+  records: readonly DiagnosticRecord[],
 ): QuestionAverageItem[] {
-  const rawStats = QUESTIONS.map((question, index) => {
+  const items = QUESTIONS.map((q, idx) => {
     let sum = 0;
-    let answeredCount = 0;
-    for (const record of records) {
-      const value = record.answers[index];
-      if (typeof value === "number" && value >= 0 && value <= 3) {
-        sum += value;
-        answeredCount += 1;
+    let count = 0;
+    for (const r of records) {
+      if (Array.isArray(r.answers) && r.answers[idx] !== undefined) {
+        sum += Number(r.answers[idx]);
+        count++;
       }
     }
-    const rawAverage = answeredCount > 0 ? sum / answeredCount : 0;
+    const average = count > 0 ? Number((sum / count).toFixed(1)) : 0;
     return {
-      id: question.id,
-      shortLabel: `P${question.id}`,
-      text: question.text,
-      rawAverage,
-      average: Math.round(rawAverage * 10) / 10,
-      answeredCount,
+      id: q.id,
+      shortLabel: q.shortLabel,
+      text: q.text,
+      average,
+      answeredCount: count,
+      isLowest: false,
     };
   });
 
-  const hasResponses = rawStats.some((item) => item.answeredCount > 0);
-  const lowestIds = new Set<number>();
-
-  if (hasResponses) {
-    const ranked = [...rawStats]
-      .filter((item) => item.answeredCount > 0)
-      .sort((a, b) => {
-        if (a.rawAverage !== b.rawAverage) {
-          return a.rawAverage - b.rawAverage;
-        }
-        return a.id - b.id;
-      });
-    for (const item of ranked.slice(0, 2)) {
-      lowestIds.add(item.id);
+  if (records.length > 0) {
+    const sorted = [...items].sort((a, b) => a.average - b.average);
+    const lowestIds = new Set(sorted.slice(0, 2).map((item) => item.id));
+    for (const item of items) {
+      item.isLowest = lowestIds.has(item.id);
     }
   }
 
-  return rawStats.map((item) => ({
-    id: item.id,
-    shortLabel: item.shortLabel,
-    text: item.text,
-    average: item.average,
-    answeredCount: item.answeredCount,
-    isLowest: lowestIds.has(item.id),
-  }));
+  return items;
 }
 
-export function validateContactForm(input: {
-  company: string;
-  email: string;
-  fleetUnitsRaw: string;
-}): ContactValidationResult {
+export function validateContact(contact: ContactSubmission): ContactValidationResult {
   const errors: ContactValidationResult["errors"] = {};
-
-  if (!input.company.trim()) {
+  if (!contact.company.trim()) {
     errors.company = "Ingresá el nombre de tu empresa.";
   }
-
-  const trimmedEmail = input.email.trim();
-  const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-  if (!trimmedEmail) {
-    errors.email = "Ingresá un correo electrónico.";
-  } else if (!emailPattern.test(trimmedEmail)) {
-    errors.email = "Ingresá un correo electrónico válido.";
+  const emailTrimmed = contact.email.trim();
+  if (!emailTrimmed) {
+    errors.email = "Ingresá tu email para recibir el diagnóstico.";
+  } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailTrimmed)) {
+    errors.email = "Ingresá un email válido.";
   }
-
-  const trimmedUnits = input.fleetUnitsRaw.trim();
-  if (trimmedUnits !== "") {
-    const parsed = Number(trimmedUnits);
-    if (!Number.isInteger(parsed) || parsed < 1 || parsed > 1000000) {
-      errors.fleetUnits = "Ingresá un número entero mayor a 0.";
-    }
+  if (
+    contact.teamSize !== null &&
+    (Number.isNaN(contact.teamSize) || contact.teamSize < 1)
+  ) {
+    errors.teamSize = "Ingresá un número válido.";
   }
-
   return {
     valid: Object.keys(errors).length === 0,
     errors,
   };
 }
 
-export function generateDemoRecords(): DiagnosticRecord[] {
-  const presetScores: ReadonlyArray<{ answers: AnswerValue[]; units: number }> = [
-    { answers: [0, 0, 1, 0, 0, 1, 1, 0, 1, 0], units: 24 }, // 4 - N1
-    { answers: [1, 0, 1, 1, 0, 1, 1, 0, 1, 1], units: 38 }, // 7 - N1
-    { answers: [1, 1, 0, 1, 0, 0, 1, 1, 0, 1], units: 16 }, // 6 - N1
-    { answers: [1, 1, 1, 2, 1, 1, 1, 1, 1, 0], units: 52 }, // 10 - N2
-    { answers: [2, 1, 1, 1, 1, 1, 2, 1, 1, 1], units: 65 }, // 12 - N2
-    { answers: [2, 2, 1, 2, 1, 1, 2, 1, 1, 0], units: 44 }, // 13 - N2
-    { answers: [2, 2, 1, 2, 1, 2, 2, 1, 1, 1], units: 80 }, // 15 - N2
-    { answers: [1, 2, 2, 2, 1, 1, 2, 1, 2, 1], units: 35 }, // 15 - N2
-    { answers: [2, 2, 1, 2, 2, 1, 2, 1, 2, 1], units: 90 }, // 16 - N2
-    { answers: [2, 2, 2, 2, 2, 2, 2, 2, 1, 1], units: 110 }, // 18 - N3
-    { answers: [3, 2, 2, 2, 2, 2, 2, 1, 2, 2], units: 145 }, // 20 - N3
-    { answers: [3, 3, 2, 2, 2, 2, 2, 2, 2, 1], units: 128 }, // 21 - N3
-    { answers: [3, 3, 2, 3, 2, 2, 3, 2, 2, 2], units: 210 }, // 24 - N3
-    { answers: [3, 3, 2, 3, 3, 2, 3, 2, 3, 2], units: 320 }, // 26 - N4
-    { answers: [3, 3, 3, 3, 3, 2, 3, 3, 3, 3], units: 480 }, // 29 - N4
+export function exportRecordsToCsv(records: readonly DiagnosticRecord[]): void {
+  const headers = [
+    "sessionId",
+    "fecha",
+    "empresa",
+    "email",
+    "personas",
+    "puntaje",
+    "nivel",
+    "nombreNivel",
+    "P1",
+    "P2",
+    "P3",
+    "P4",
+    "P5",
+    "P6",
+    "P7",
+    "P8",
+    "P9",
+    "P10",
   ];
 
-  const baseTime = Date.now() - presetScores.length * 60_000;
+  const escapeCsv = (v: unknown) => {
+    const str = String(v ?? "");
+    if (str.includes(",") || str.includes('"') || str.includes("\n")) {
+      return `"${str.replace(/"/g, '""')}"`;
+    }
+    return str;
+  };
 
-  return presetScores.map((preset, index) => {
-    const score = calculateScore(preset.answers);
-    const levelDef = getMaturityLevel(score);
+  const rows = records.map((r) => [
+    r.sessionId,
+    r.timestamp,
+    r.company ?? "",
+    r.email ?? "",
+    r.teamSize ?? "",
+    r.score,
+    r.level,
+    r.levelName,
+    ...Array.from({ length: 10 }, (_, i) => r.answers[i] ?? ""),
+  ]);
+
+  const csvContent = [headers, ...rows]
+    .map((row) => row.map(escapeCsv).join(","))
+    .join("\n");
+
+  const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `autodiagnostico-ia-pymes-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+export function generateDemoRecords(): DiagnosticRecord[] {
+  const samples: AnswerValue[][] = [
+    [0, 1, 0, 0, 1, 1, 1, 0, 0, 1],
+    [1, 1, 0, 1, 1, 1, 1, 0, 1, 1],
+    [1, 2, 1, 1, 1, 1, 2, 1, 1, 1],
+    [2, 2, 1, 1, 1, 2, 2, 1, 1, 2],
+    [2, 1, 0, 1, 1, 2, 2, 1, 1, 1],
+    [2, 2, 2, 2, 2, 2, 2, 1, 2, 2],
+    [3, 2, 2, 2, 2, 2, 3, 2, 2, 2],
+  ];
+
+  return samples.map((answers, idx) => {
+    const score = calculateScore(answers);
+    const lvl = getMaturityLevel(score);
     return {
-      sessionId: `demo-${index + 1}-${levelDef.level}`,
-      timestamp: new Date(baseTime + index * 60_000).toISOString(),
-      answers: [...preset.answers],
+      sessionId: `demo-${idx + 1}`,
+      timestamp: new Date().toISOString(),
+      answers,
       score,
-      level: levelDef.level,
-      levelName: levelDef.name,
-      company: `Demo Flota ${index + 1}`,
-      fleetUnits: preset.units,
-      contactSubmitted: false,
+      level: lvl.level,
+      levelName: lvl.name,
       isDemo: true,
     };
   });
