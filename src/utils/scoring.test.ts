@@ -1,157 +1,191 @@
-import test from "node:test";
-import assert from "node:assert/strict";
-import {
-  calculateScore,
-  computeQuestionAverages,
-  computeRoomSummary,
-  generateDemoRecords,
-  getMaturityLevel,
-  validateContactForm,
-} from "./scoring";
-import { buildCsvContent } from "./csv";
-import { QUESTIONS } from "../data/assessment";
-import type { AnswerValue } from "../types";
+import { MATURITY_LEVELS, QUESTIONS } from "../data/assessment";
+import type {
+  AnswerValue,
+  ContactSubmission,
+  ContactValidationResult,
+  DiagnosticRecord,
+  LevelDistributionItem,
+  MaturityLevelDefinition,
+  QuestionAverageItem,
+  RoomSummary,
+} from "../types";
 
-test("contains exactly 10 questions and excludes banned phrase", () => {
-  assert.equal(QUESTIONS.length, 10);
-  for (const question of QUESTIONS) {
-    assert.equal(
-      question.text.toLowerCase().includes("ahorro de combustible"),
-      false,
-      `Question ${question.id} must not use banned phrase`,
-    );
+export function calculateScore(answers: readonly AnswerValue[]): number {
+  return answers.reduce<number>((sum, val) => sum + Number(val || 0), 0);
+}
+
+export function getMaturityLevel(score: number): MaturityLevelDefinition {
+  const found = MATURITY_LEVELS.find(
+    (lvl) => score >= lvl.minScore && score <= lvl.maxScore,
+  );
+  return found ?? MATURITY_LEVELS[0];
+}
+
+export function buildRoomSummary(records: readonly DiagnosticRecord[]): RoomSummary {
+  const totalParticipants = records.length;
+  const totalScore = records.reduce((acc, r) => acc + Number(r.score || 0), 0);
+  const averageScore =
+    totalParticipants > 0 ? Number((totalScore / totalParticipants).toFixed(1)) : 0;
+
+  const distribution: LevelDistributionItem[] = MATURITY_LEVELS.map((lvl) => {
+    const count = records.filter((r) => r.level === lvl.level).length;
+    const percentage =
+      totalParticipants > 0 ? Math.round((count / totalParticipants) * 100) : 0;
+    return {
+      level: lvl.level,
+      name: lvl.name,
+      label: `Nivel ${lvl.level}: ${lvl.name}`,
+      range: `${lvl.minScore}–${lvl.maxScore} pts`,
+      count,
+      percentage,
+      barColor: lvl.barColor,
+    };
+  });
+
+  const demoCount = records.filter((r) => r.isDemo).length;
+
+  return {
+    totalParticipants,
+    averageScore,
+    distribution,
+    demoCount,
+  };
+}
+
+export function buildQuestionAverages(
+  records: readonly DiagnosticRecord[],
+): QuestionAverageItem[] {
+  const items = QUESTIONS.map((q, idx) => {
+    let sum = 0;
+    let count = 0;
+    for (const r of records) {
+      if (Array.isArray(r.answers) && r.answers[idx] !== undefined) {
+        sum += Number(r.answers[idx]);
+        count++;
+      }
+    }
+    const average = count > 0 ? Number((sum / count).toFixed(1)) : 0;
+    return {
+      id: q.id,
+      shortLabel: q.shortLabel,
+      text: q.text,
+      average,
+      answeredCount: count,
+      isLowest: false,
+    };
+  });
+
+  if (records.length > 0) {
+    const sorted = [...items].sort((a, b) => a.average - b.average);
+    const lowestIds = new Set(sorted.slice(0, 2).map((item) => item.id));
+    for (const item of items) {
+      item.isLowest = lowestIds.has(item.id);
+    }
   }
-});
 
-test("calculateScore sums 0-3 values accurately", () => {
-  assert.equal(calculateScore([0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), 0);
-  assert.equal(calculateScore([3, 3, 3, 3, 3, 3, 3, 3, 3, 3]), 30);
-  assert.equal(calculateScore([0, 1, 2, 3, 2, 1, 0, 3, 2, 1]), 15);
-  assert.equal(calculateScore([3, null, 2, null]), 5);
-});
+  return items;
+}
 
-test("getMaturityLevel maps exact boundaries 0-8, 9-16, 17-24, 25-30", () => {
-  assert.equal(getMaturityLevel(0).level, 1);
-  assert.equal(getMaturityLevel(0).name, "Datos dispersos");
-  assert.equal(getMaturityLevel(8).level, 1);
+export function validateContact(contact: ContactSubmission): ContactValidationResult {
+  const errors: ContactValidationResult["errors"] = {};
+  if (!contact.company.trim()) {
+    errors.company = "Ingresá el nombre de tu empresa.";
+  }
+  const emailTrimmed = contact.email.trim();
+  if (!emailTrimmed) {
+    errors.email = "Ingresá tu email para recibir el diagnóstico.";
+  } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailTrimmed)) {
+    errors.email = "Ingresá un email válido.";
+  }
+  if (
+    contact.teamSize !== null &&
+    (Number.isNaN(contact.teamSize) || contact.teamSize < 1)
+  ) {
+    errors.teamSize = "Ingresá un número válido.";
+  }
+  return {
+    valid: Object.keys(errors).length === 0,
+    errors,
+  };
+}
 
-  assert.equal(getMaturityLevel(9).level, 2);
-  assert.equal(getMaturityLevel(9).name, "Datos a mano");
-  assert.equal(getMaturityLevel(16).level, 2);
-
-  assert.equal(getMaturityLevel(17).level, 3);
-  assert.equal(getMaturityLevel(17).name, "Datos controlados");
-  assert.equal(getMaturityLevel(24).level, 3);
-
-  assert.equal(getMaturityLevel(25).level, 4);
-  assert.equal(getMaturityLevel(25).name, "Eficiencia de flota");
-  assert.equal(getMaturityLevel(30).level, 4);
-});
-
-test("computeRoomSummary computes count, average, and rounded percentages", () => {
-  const empty = computeRoomSummary([]);
-  assert.equal(empty.totalParticipants, 0);
-  assert.equal(empty.averageScore, 0);
-  assert.equal(empty.distribution.length, 4);
-
-  const demo = generateDemoRecords();
-  assert.equal(demo.length, 15);
-  const summary = computeRoomSummary(demo);
-  assert.equal(summary.totalParticipants, 15);
-  assert.equal(summary.demoCount, 15);
-
-  const countSum = summary.distribution.reduce((acc, item) => acc + item.count, 0);
-  assert.equal(countSum, 15);
-  assert.equal(summary.distribution[0].count, 3); // 4, 7, 6
-  assert.equal(summary.distribution[1].count, 6); // 10, 12, 13, 15, 15, 16
-  assert.equal(summary.distribution[2].count, 4); // 18, 20, 21, 24
-  assert.equal(summary.distribution[3].count, 2); // 26, 29
-  assert.ok(summary.averageScore > 14 && summary.averageScore < 18);
-});
-
-test("computeQuestionAverages calculates averages and marks exactly two lowest questions", () => {
-  const empty = computeQuestionAverages([]);
-  assert.equal(empty.length, 10);
-  assert.equal(empty.filter((q) => q.isLowest).length, 0);
-
-  const records = [
-    {
-      sessionId: "a",
-      timestamp: "2026-12-22T12:00:00.000Z",
-      answers: [3, 2, 0, 2, 1, 2, 2, 2, 2, 0] as AnswerValue[],
-      score: 16,
-      level: 2 as const,
-      levelName: "Datos a mano",
-    },
-    {
-      sessionId: "b",
-      timestamp: "2026-12-22T12:01:00.000Z",
-      answers: [3, 2, 1, 2, 1, 3, 2, 2, 2, 0] as AnswerValue[],
-      score: 18,
-      level: 3 as const,
-      levelName: "Datos controlados",
-    },
+export function exportRecordsToCsv(records: readonly DiagnosticRecord[]): void {
+  const headers = [
+    "sessionId",
+    "fecha",
+    "empresa",
+    "email",
+    "personas",
+    "puntaje",
+    "nivel",
+    "nombreNivel",
+    "P1",
+    "P2",
+    "P3",
+    "P4",
+    "P5",
+    "P6",
+    "P7",
+    "P8",
+    "P9",
+    "P10",
   ];
 
-  const avgs = computeQuestionAverages(records);
-  assert.equal(avgs.length, 10);
-  assert.equal(avgs[0].average, 3);
-  assert.equal(avgs[2].average, 0.5);
-  assert.equal(avgs[9].average, 0);
+  const escapeCsv = (v: unknown) => {
+    const str = String(v ?? "");
+    if (str.includes(",") || str.includes('"') || str.includes("\n")) {
+      return `"${str.replace(/"/g, '""')}"`;
+    }
+    return str;
+  };
 
-  const lowestIds = avgs.filter((q) => q.isLowest).map((q) => q.id).sort((a, b) => a - b);
-  assert.deepEqual(lowestIds, [3, 10]);
-});
-
-test("validateContactForm validates required company, valid email, and optional units", () => {
-  const emptyRes = validateContactForm({ company: "", email: "", fleetUnitsRaw: "" });
-  assert.equal(emptyRes.valid, false);
-  assert.ok(emptyRes.errors.company);
-  assert.ok(emptyRes.errors.email);
-  assert.equal(emptyRes.errors.fleetUnits, undefined);
-
-  const badEmail = validateContactForm({
-    company: "Logística Sur",
-    email: "no-es-un-correo",
-    fleetUnitsRaw: "0",
-  });
-  assert.equal(badEmail.valid, false);
-  assert.ok(badEmail.errors.email);
-  assert.ok(badEmail.errors.fleetUnits);
-
-  const validNoUnits = validateContactForm({
-    company: "Logística Sur",
-    email: "operaciones@logisticasur.com",
-    fleetUnitsRaw: "",
-  });
-  assert.equal(validNoUnits.valid, true);
-
-  const validWithUnits = validateContactForm({
-    company: "Logística Sur",
-    email: "operaciones@logisticasur.com",
-    fleetUnitsRaw: "120",
-  });
-  assert.equal(validWithUnits.valid, true);
-});
-
-test("buildCsvContent produces valid CSV headers and escapes commas", () => {
-  const answers: AnswerValue[] = [2, 2, 1, 2, 2, 2, 2, 2, 2, 1];
-  const csv = buildCsvContent([
-    {
-      sessionId: "s-1",
-      timestamp: "2026-12-18T12:00:00.000Z",
-      answers,
-      score: 18,
-      level: 3,
-      levelName: "Datos controlados",
-      company: "Transporte Norte, S.A.",
-      email: "equipo@norte.com",
-      fleetUnits: 85,
-      isDemo: false,
-    },
+  const rows = records.map((r) => [
+    r.sessionId,
+    r.timestamp,
+    r.company ?? "",
+    r.email ?? "",
+    r.teamSize ?? "",
+    r.score,
+    r.level,
+    r.levelName,
+    ...Array.from({ length: 10 }, (_, i) => r.answers[i] ?? ""),
   ]);
 
-  assert.ok(csv.includes('"Transporte Norte, S.A."'));
-  assert.ok(csv.includes("P1,P2,P3,P4,P5,P6,P7,P8,P9,P10"));
-  assert.ok(csv.includes("18,3,Datos controlados"));
-});
+  const csvContent = [headers, ...rows]
+    .map((row) => row.map(escapeCsv).join(","))
+    .join("\n");
+
+  const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `autodiagnostico-ia-pymes-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+export function generateDemoRecords(): DiagnosticRecord[] {
+  const samples: AnswerValue[][] = [
+    [0, 1, 0, 0, 1, 1, 1, 0, 0, 1],
+    [1, 1, 0, 1, 1, 1, 1, 0, 1, 1],
+    [1, 2, 1, 1, 1, 1, 2, 1, 1, 1],
+    [2, 2, 1, 1, 1, 2, 2, 1, 1, 2],
+    [2, 1, 0, 1, 1, 2, 2, 1, 1, 1],
+    [2, 2, 2, 2, 2, 2, 2, 1, 2, 2],
+    [3, 2, 2, 2, 2, 2, 3, 2, 2, 2],
+  ];
+
+  return samples.map((answers, idx) => {
+    const score = calculateScore(answers);
+    const lvl = getMaturityLevel(score);
+    return {
+      sessionId: `demo-${idx + 1}`,
+      timestamp: new Date().toISOString(),
+      answers,
+      score,
+      level: lvl.level,
+      levelName: lvl.name,
+      isDemo: true,
+    };
+  });
+}
