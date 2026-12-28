@@ -1,6 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { ChevronLeft, Check } from "lucide-react";
-import { ANSWER_OPTIONS, QUESTIONS, TOTAL_QUESTIONS } from "../data/assessment";
+import { ChevronLeft } from "lucide-react";
+import { QUESTIONS, TOTAL_QUESTIONS } from "../data/assessment";
 import type { AnswerValue } from "../types";
 import { ItiersLogo } from "./ItiersLogo";
 
@@ -23,146 +22,98 @@ export function QuizView({
   onFinish,
   isSubmitting,
 }: QuizViewProps) {
-  const [selectedValue, setSelectedValue] = useState<AnswerValue | null>(
-    answers[currentIndex] ?? null,
-  );
-  const [isTransitioning, setIsTransitioning] = useState(false);
-  const advanceTimerRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    setSelectedValue(answers[currentIndex] ?? null);
-    setIsTransitioning(false);
-  }, [currentIndex, answers]);
-
-  useEffect(() => {
-    return () => {
-      if (advanceTimerRef.current !== null) {
-        window.clearTimeout(advanceTimerRef.current);
-      }
-    };
-  }, []);
-
   const question = QUESTIONS[currentIndex];
-  const progressPercent = Math.round(((currentIndex + 1) / TOTAL_QUESTIONS) * 100);
-  const isLastQuestion = currentIndex === TOTAL_QUESTIONS - 1;
+  const selected = answers[currentIndex];
+  const progressPct = ((currentIndex + 1) / TOTAL_QUESTIONS) * 100;
 
-  const handleOptionClick = (value: AnswerValue) => {
-    if (isTransitioning || isSubmitting) return;
-
-    setSelectedValue(value);
-    setIsTransitioning(true);
+  const handleChoose = (value: AnswerValue) => {
+    if (isSubmitting) return;
     onSelectAnswer(currentIndex, value);
 
-    const updatedAnswers = [...answers];
-    updatedAnswers[currentIndex] = value;
-
-    if (advanceTimerRef.current !== null) {
-      window.clearTimeout(advanceTimerRef.current);
-    }
-
-    advanceTimerRef.current = window.setTimeout(() => {
-      if (isLastQuestion) {
-        const completeAnswers = updatedAnswers.map((item) =>
-          item === null ? (0 as AnswerValue) : item,
-        );
-        onFinish(completeAnswers);
-      } else {
+    if (currentIndex === TOTAL_QUESTIONS - 1) {
+      const completed = answers.map((ans, idx) =>
+        idx === currentIndex ? value : (ans ?? 0),
+      ) as AnswerValue[];
+      setTimeout(() => {
+        onFinish(completed);
+      }, 180);
+    } else {
+      setTimeout(() => {
         onAdvance();
-      }
-    }, 300);
+      }, 180);
+    }
   };
 
   return (
-    <div className="min-h-[100svh] flex flex-col bg-white text-[#4D4D4D]">
-      <header className="w-full sticky top-0 z-20 bg-white/95 backdrop-blur-sm border-b border-[#4D4D4D]/10">
-        <div className="max-w-3xl mx-auto px-5 sm:px-8 h-14 flex items-center justify-between gap-4">
-          <ItiersLogo size="sm" />
-          <span
-            className="text-sm font-semibold text-[#2B2B2B] tabular-nums whitespace-nowrap shrink-0"
-            aria-live="polite"
-          >
+    <div className="min-h-svh flex flex-col bg-white">
+      <header className="w-full border-b border-gray-200">
+        <div className="max-w-3xl mx-auto px-5 sm:px-8 h-16 flex items-center justify-between">
+          <ItiersLogo className="h-7 sm:h-8 w-auto" />
+          <span className="text-xs sm:text-sm font-medium text-gray-600 tabular-nums">
             Pregunta {currentIndex + 1} de {TOTAL_QUESTIONS}
           </span>
         </div>
-
-        <div
-          className="w-full h-1.5 bg-[#F8F9FA] overflow-hidden"
-          role="progressbar"
-          aria-valuenow={currentIndex + 1}
-          aria-valuemin={1}
-          aria-valuemax={TOTAL_QUESTIONS}
-          aria-label={`Progreso: pregunta ${currentIndex + 1} de ${TOTAL_QUESTIONS}`}
-        >
+        <div className="w-full h-1 bg-gray-100">
           <div
-            className="h-full bg-[#FF4F00] transition-[width] duration-300 ease-out"
-            style={{ width: `${progressPercent}%` }}
+            className="h-full bg-itiers-orange transition-all duration-300"
+            style={{ width: `${progressPct}%` }}
           />
         </div>
       </header>
 
-      <main className="flex-1 w-full max-w-3xl mx-auto px-5 sm:px-8 py-8 sm:py-14 flex flex-col justify-between">
-        <div key={question.id} className="animate-step-in">
-          <h1 className="text-[clamp(1.5rem,3.6vw,2.25rem)] leading-[1.2] font-bold tracking-[-0.02em] text-[#2B2B2B] text-balance mb-8 sm:mb-10">
+      <main className="flex-1 flex items-center">
+        <div
+          key={question.id}
+          className="max-w-3xl mx-auto w-full px-5 sm:px-8 py-8 sm:py-12 animate-step-in"
+        >
+          <h2 className="text-2xl sm:text-3xl font-extrabold text-[#2B2B2B] leading-snug text-balance">
             {question.text}
-          </h1>
+          </h2>
 
-          <div
-            className="flex flex-col gap-3.5"
-            role="radiogroup"
-            aria-label={question.text}
-          >
-            {ANSWER_OPTIONS.map((option) => {
-              const isSelected = selectedValue === option.value;
+          <div className="mt-7 space-y-3">
+            {question.options.map((opt) => {
+              const isSelected = selected === opt.value;
               return (
                 <button
-                  key={option.value}
+                  key={opt.value}
                   type="button"
-                  role="radio"
-                  aria-checked={isSelected}
                   disabled={isSubmitting}
-                  onClick={() => handleOptionClick(option.value)}
-                  className={`w-full min-h-[64px] px-5 sm:px-6 py-4 rounded-2xl border text-left flex items-center justify-between gap-4 transition-all duration-150 cursor-pointer active:scale-[0.99] ${
+                  onClick={() => handleChoose(opt.value)}
+                  className={`w-full text-left px-5 py-4 rounded-xl border transition-all flex items-center justify-between gap-4 cursor-pointer ${
                     isSelected
-                      ? "bg-[#FF4F00]/8 border-[#FF4F00] text-[#2B2B2B]"
-                      : "bg-[#F8F9FA] border-[#4D4D4D]/12 text-[#2B2B2B] hover:border-[#FF4F00]/50 hover:bg-white"
+                      ? "border-itiers-orange bg-[#FFF4EE] text-[#2B2B2B] font-semibold"
+                      : "border-gray-200 bg-white hover:border-gray-300 hover:bg-gray-50/70 text-[#2B2B2B] font-medium"
                   }`}
                 >
-                  <span className="text-base sm:text-lg font-semibold leading-snug">
-                    {option.label}
-                  </span>
-
+                  <span className="text-sm sm:text-base">{opt.label}</span>
                   <span
-                    className={`w-6 h-6 rounded-full shrink-0 inline-flex items-center justify-center border transition-colors ${
-                      isSelected
-                        ? "bg-[#FF4F00] border-[#FF4F00] text-white"
-                        : "bg-white border-[#4D4D4D]/25 text-transparent"
+                    className={`w-5 h-5 rounded-full border shrink-0 flex items-center justify-center ${
+                      isSelected ? "border-itiers-orange" : "border-gray-300"
                     }`}
-                    aria-hidden="true"
                   >
-                    <Check className="w-3.5 h-3.5 stroke-[3]" />
+                    {isSelected && (
+                      <span className="w-2.5 h-2.5 rounded-full bg-itiers-orange" />
+                    )}
                   </span>
                 </button>
               );
             })}
           </div>
-        </div>
 
-        <div className="pt-8 mt-6 flex items-center justify-between border-t border-[#4D4D4D]/10">
-          <button
-            type="button"
-            onClick={onBack}
-            disabled={isSubmitting || isTransitioning}
-            className="min-h-[44px] px-3 -ml-3 rounded-lg inline-flex items-center gap-1.5 text-sm font-medium text-[#4D4D4D]/80 hover:text-[#2B2B2B] hover:bg-[#F8F9FA] transition-colors cursor-pointer disabled:opacity-50"
-          >
-            <ChevronLeft className="w-4 h-4" aria-hidden="true" />
-            <span>Volver</span>
-          </button>
-
-          {isSubmitting && (
-            <span className="text-sm text-[#4D4D4D]/70">
-              Calculando resultado...
-            </span>
-          )}
+          <div className="mt-8 pt-6 border-t border-gray-100 flex items-center justify-between">
+            <button
+              type="button"
+              onClick={onBack}
+              disabled={isSubmitting}
+              className="inline-flex items-center gap-1.5 text-sm text-gray-500 hover:text-[#2B2B2B] transition-colors cursor-pointer"
+            >
+              <ChevronLeft className="w-4 h-4" />
+              Volver
+            </button>
+            {isSubmitting && (
+              <span className="text-xs text-gray-500">Calculando resultado...</span>
+            )}
+          </div>
         </div>
       </main>
     </div>
