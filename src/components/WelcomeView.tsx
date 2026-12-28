@@ -9,88 +9,95 @@ interface WelcomeViewProps {
 
 export function WelcomeView({ onStart, onOpenPresenter }: WelcomeViewProps) {
   return (
-    <div className="min-h-[100svh] flex flex-col bg-white text-[#4D4D4D]">
-      <header className="w-full max-w-6xl mx-auto px-6 sm:px-8 py-5 flex items-center justify-between border-b border-[#4D4D4D]/10">
-        <ItiersLogo size="md" />
-        <span className="text-xs sm:text-sm text-[#4D4D4D]/70 whitespace-nowrap shrink-0">
-          Datos claros. Flota bajo control
-        </span>
+    <div className="min-h-svh flex flex-col bg-white">
+      <header className="w-full border-b border-gray-200">
+        <div className="max-w-5xl mx-auto px-5 sm:px-8 h-16 flex items-center justify-between">
+          <ItiersLogo className="h-8 sm:h-9 w-auto" />
+          <span className="text-xs sm:text-sm text-gray-500">
+            Procesos claros. Empresa ágil
+          </span>
+        </div>
       </header>
 
-      <main className="flex-1 w-full max-w-6xl mx-auto px-6 sm:px-8 py-10 sm:py-16 lg:py-20 flex items-center">
-        <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-16 items-center">
-          <section className="lg:col-span-7 flex flex-col items-start animate-step-in">
-            <h1 className="text-[clamp(2rem,4vw,3.25rem)] leading-[1.1] font-bold tracking-[-0.025em] text-[#2B2B2B] text-balance max-w-[19ch] mb-5">
-              Autodiagnóstico de madurez de datos de flota
-            </h1>
+      <main className="flex-1 flex items-center">
+        <div className="max-w-5xl mx-auto w-full px-5 sm:px-8 py-10 sm:py-16">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
+            <div className="lg:col-span-7 animate-step-in">
+              <h1 className="text-4xl sm:text-5xl font-extrabold text-[#2B2B2B] tracking-tight leading-[1.08] text-balance">
+                Autodiagnóstico de automatización e IA
+              </h1>
+              <p className="mt-5 text-base sm:text-lg text-[#4D4D4D] leading-relaxed max-w-xl">
+                En 10 preguntas rápidas vas a saber qué procesos podés automatizar hoy
+                (con o sin IA) y qué pasos seguir con tu equipo.
+              </p>
 
-            <p className="text-base sm:text-lg leading-relaxed text-[#4D4D4D] max-w-[54ch] mb-8">
-              En 10 preguntas rápidas vas a saber exactamente qué tan bien
-              controlás los datos de tu flota. También te daremos algunas
-              recomendaciones.
-            </p>
-
-            <div className="w-full sm:w-auto flex flex-col sm:flex-row sm:items-center gap-4">
-              <button
-                type="button"
-                onClick={onStart}
-                className="w-full sm:w-auto min-h-[54px] px-8 py-3.5 rounded-xl bg-[#FF4F00] hover:bg-[#E04600] active:scale-[0.99] text-white text-base font-semibold inline-flex items-center justify-center gap-2.5 transition-all duration-150 cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <span>Comenzar diagnóstico</span>
-                <ArrowRight className="w-5 h-5" aria-hidden="true" />
-              </button>
-            </div>
-
-            <div className="mt-6 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm text-[#4D4D4D]/75">
-              <span className="tabular-nums">10 preguntas</span>
-            </div>
-          </section>
-
-          <aside
-            className="lg:col-span-5 rounded-2xl bg-[#F8F9FA] p-6 sm:p-8 border border-[#4D4D4D]/10 animate-fade-in"
-            aria-label="Niveles de evaluación"
-          >
-            <h2 className="text-sm font-semibold text-[#2B2B2B] mb-5">
-              Niveles de evaluación
-            </h2>
-            <ol className="divide-y divide-[#4D4D4D]/10">
-              {MATURITY_LEVELS.map((item) => (
-                <li
-                  key={item.level}
-                  className="py-3.5 first:pt-0 last:pb-0 flex items-baseline justify-between gap-4"
+              <div className="mt-8">
+                <button
+                  type="button"
+                  onClick={onStart}
+                  className="inline-flex items-center gap-2.5 px-7 py-4 rounded-xl bg-itiers-orange hover:bg-itiers-orange-hover text-white font-semibold text-base shadow-sm transition-colors cursor-pointer"
                 >
-                  <div className="flex items-baseline gap-3 min-w-0">
-                    <span
-                      className={`text-sm font-bold tabular-nums shrink-0 ${
-                        item.level === 4 ? "text-[#FF4F00]" : "text-[#4D4D4D]/70"
-                      }`}
-                    >
-                      0{item.level}
-                    </span>
-                    <span className="text-sm sm:text-base font-semibold text-[#2B2B2B] truncate">
-                      {item.name}
-                    </span>
-                  </div>
-                  <span className="text-xs sm:text-sm text-[#4D4D4D]/75 tabular-nums whitespace-nowrap shrink-0">
-                    {item.minScore}–{item.maxScore} pts
-                  </span>
-                </li>
-              ))}
-            </ol>
-          </aside>
+                  Comenzar diagnóstico
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+                <p className="mt-3 text-xs text-gray-500">10 preguntas</p>
+              </div>
+            </div>
+
+            <div className="lg:col-span-5 animate-step-in">
+              <div className="rounded-2xl border border-gray-200 bg-itiers-surface/60 p-6 sm:p-7">
+                <p className="text-xs font-semibold text-gray-500 mb-4">
+                  Niveles de evaluación
+                </p>
+                <div className="divide-y divide-gray-200">
+                  {MATURITY_LEVELS.map((lvl) => {
+                    const isTop = lvl.level === 4;
+                    return (
+                      <div
+                        key={lvl.level}
+                        className="py-3.5 first:pt-0 last:pb-0 flex items-center justify-between gap-4"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <span
+                            className={`text-xs font-semibold tabular-nums ${
+                              isTop ? "text-itiers-orange" : "text-gray-400"
+                            }`}
+                          >
+                            0{lvl.level}
+                          </span>
+                          <span
+                            className={`text-sm font-semibold truncate ${
+                              isTop ? "text-[#2B2B2B]" : "text-[#4D4D4D]"
+                            }`}
+                          >
+                            {lvl.name}
+                          </span>
+                        </div>
+                        <span className="text-xs text-gray-500 tabular-nums shrink-0">
+                          {lvl.minScore}–{lvl.maxScore} pts
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       </main>
 
-      <footer className="w-full max-w-6xl mx-auto px-6 sm:px-8 py-5 border-t border-[#4D4D4D]/10 flex items-center justify-end">
-        <button
-          type="button"
-          onClick={onOpenPresenter}
-          aria-label="Acceso a Modo Presentador"
-          title="Modo Presentador"
-          className="min-h-[40px] min-w-[40px] rounded-lg inline-flex items-center justify-center text-[#4D4D4D]/45 hover:text-[#4D4D4D] hover:bg-[#F8F9FA] transition-colors cursor-pointer"
-        >
-          <Lock className="w-4 h-4" aria-hidden="true" />
-        </button>
+      <footer className="w-full border-t border-gray-100">
+        <div className="max-w-5xl mx-auto px-5 sm:px-8 h-12 flex items-center justify-end">
+          <button
+            type="button"
+            onClick={onOpenPresenter}
+            aria-label="Acceso presentador"
+            title="Modo Presentador"
+            className="p-2 text-gray-400 hover:text-gray-600 transition-colors cursor-pointer"
+          >
+            <Lock className="w-4 h-4" />
+          </button>
+        </div>
       </footer>
     </div>
   );
