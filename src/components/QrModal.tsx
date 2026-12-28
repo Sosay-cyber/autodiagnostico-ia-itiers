@@ -1,103 +1,76 @@
-import { useEffect, useState } from "react";
 import { Check, Copy, X } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
+import { useState } from "react";
 import { ItiersLogo } from "./ItiersLogo";
 
 interface QrModalProps {
   isOpen: boolean;
   onClose: () => void;
-  targetUrl: string;
 }
 
-export function QrModal({ isOpen, onClose, targetUrl }: QrModalProps) {
+export function QrModal({ isOpen, onClose }: QrModalProps) {
   const [copied, setCopied] = useState(false);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    setCopied(false);
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, onClose]);
-
   if (!isOpen) return null;
+
+  const targetUrl =
+    typeof window !== "undefined" ? `${window.location.origin}/` : "";
 
   const handleCopy = async () => {
     try {
       await navigator.clipboard.writeText(targetUrl);
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
+      setTimeout(() => setCopied(false), 1800);
     } catch {
-      setCopied(false);
+      // Ignore clipboard permission errors
     }
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-8 bg-[#2B2B2B]/65 backdrop-blur-sm animate-fade-in"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="qr-modal-title"
-        className="w-full max-w-2xl rounded-3xl bg-white p-7 sm:p-10 border border-[#4D4D4D]/15 shadow-2xl flex flex-col items-center text-center relative"
-      >
+    <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] flex items-center justify-center p-4 animate-fade-in">
+      <div className="relative w-full max-w-md rounded-3xl bg-white p-8 shadow-2xl border border-gray-100 text-center">
         <button
           type="button"
           onClick={onClose}
-          aria-label="Cerrar código QR"
-          className="absolute top-5 right-5 min-h-[44px] min-w-[44px] rounded-xl inline-flex items-center justify-center text-[#4D4D4D]/70 hover:text-[#2B2B2B] hover:bg-[#F8F9FA] transition-colors cursor-pointer"
+          aria-label="Cerrar QR"
+          className="absolute top-5 right-5 p-1.5 text-gray-400 hover:text-gray-600 cursor-pointer"
         >
-          <X className="w-6 h-6" aria-hidden="true" />
+          <X className="w-5 h-5" />
         </button>
 
-        <ItiersLogo size="sm" />
+        <div className="flex justify-center mb-4">
+          <ItiersLogo className="h-8 w-auto" />
+        </div>
 
-        <h2
-          id="qr-modal-title"
-          className="mt-5 text-2xl sm:text-3xl font-bold tracking-[-0.02em] text-[#2B2B2B] text-balance"
-        >
+        <h2 className="text-2xl font-extrabold text-[#2B2B2B]">
           Escaneá para iniciar el diagnóstico
         </h2>
-
-        <p className="mt-2 text-base text-[#4D4D4D]/80 max-w-md">
+        <p className="mt-1.5 text-sm text-gray-500">
           10 preguntas rápidas desde tu celular, sin registro.
         </p>
 
-        <div className="mt-7 p-6 rounded-2xl bg-white border-2 border-[#4D4D4D]/12 inline-flex items-center justify-center">
-          <QRCodeSVG
-            value={targetUrl}
-            size={280}
-            level="M"
-            fgColor="#2B2B2B"
-            bgColor="#FFFFFF"
-            includeMargin={false}
-          />
+        <div className="mt-6 inline-flex p-5 rounded-2xl border border-gray-200 bg-white shadow-xs">
+          <QRCodeSVG value={targetUrl} size={220} level="M" />
         </div>
 
-        <div className="mt-6 w-full max-w-lg flex flex-col sm:flex-row items-center justify-center gap-2.5">
-          <p className="text-xs sm:text-sm text-[#4D4D4D]/75 break-all bg-[#F8F9FA] px-4 py-2.5 rounded-xl border border-[#4D4D4D]/10 flex-1 w-full">
+        <div className="mt-6 flex items-center gap-2">
+          <div className="flex-1 px-3 py-2 rounded-xl border border-gray-200 bg-gray-50 text-xs text-gray-600 truncate">
             {targetUrl}
-          </p>
+          </div>
           <button
             type="button"
-            onClick={handleCopy}
-            className="min-h-[44px] px-4 rounded-xl border border-[#4D4D4D]/20 text-sm font-semibold text-[#2B2B2B] hover:bg-[#F8F9FA] inline-flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            onClick={() => void handleCopy()}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-gray-200 hover:bg-gray-50 text-xs font-semibold text-[#2B2B2B] shrink-0 cursor-pointer"
           >
             {copied ? (
               <>
-                <Check className="w-4 h-4 text-[#FF4F00]" aria-hidden="true" />
-                <span>Copiado</span>
+                <Check className="w-3.5 h-3.5 text-itiers-orange" />
+                Copiado
               </>
             ) : (
               <>
-                <Copy className="w-4 h-4" aria-hidden="true" />
-                <span>Copiar enlace</span>
+                <Copy className="w-3.5 h-3.5" />
+                Copiar enlace
               </>
             )}
           </button>
