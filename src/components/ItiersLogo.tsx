@@ -20,7 +20,7 @@ export function ItiersLogo({ className: _className }: { className?: string }) {
     <img
       src={src}
       alt="Itiers Data Sense"
-      className="h-11 sm:h-12 w-auto object-contain"
+      className="w-36 sm:w-44 h-auto object-contain"
       onError={() => {
         if (src === LOCAL_LOGO) {
           setSrc(FALLBACK_LOGO);
